@@ -1,0 +1,55 @@
+name: Smoke tests
+
+on:
+  push:
+    branches:
+      - "sombrero/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Check Python syntax
+        run: python -m compileall -q .
+
+      - name: Start the app and check essential pages
+        env:
+          HOST: 127.0.0.1
+          PORT: "8787"
+          OH_BROWSER: "1"
+        run: |
+          uvicorn app:app --host 127.0.0.1 --port 8787 > app.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8787/studio > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          cat app.log
+          curl --fail --silent http://127.0.0.1:8787/studio > /dev/null
+          curl --fail --silent http://127.0.0.1:8787/studio/api/agent/skills > /dev/null
